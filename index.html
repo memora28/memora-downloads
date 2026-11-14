@@ -1,0 +1,156 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
+  <title>MEMORA | Your Memories</title>
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: #fff6f8;
+      color: #30262b;
+      font-family: Arial, sans-serif;
+    }
+
+    .card {
+      width: 100%;
+      max-width: 420px;
+      padding: 36px 24px;
+      border-radius: 24px;
+      background: white;
+      text-align: center;
+      box-shadow: 0 12px 40px #502a3810;
+    }
+
+    h1 { margin: 0 0 12px; }
+
+    p {
+      color: #74656c;
+      line-height: 1.6;
+    }
+
+    a.download {
+      display: block;
+      margin-top: 14px;
+      padding: 16px;
+      border-radius: 12px;
+      background: #30262b;
+      color: white;
+      text-decoration: none;
+      font-weight: bold;
+    }
+
+    a.secondary {
+      background: #f7e9ee;
+      color: #30262b;
+    }
+
+    .hidden { display: none; }
+
+    small {
+      display: block;
+      margin-top: 24px;
+      color: #8a7a82;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>MEMORA ♡</h1>
+    <p id="status">Preparing your memories...</p>
+
+    <div id="downloads" class="hidden">
+      <a id="receipt" class="download" href="#">
+        Download Photo Receipt (PNG)
+      </a>
+
+      <a id="gif" class="download secondary" href="#">
+        Download Animated GIF
+      </a>
+
+      <small>
+        Your memories are available for 24 hours.
+      </small>
+    </div>
+  </main>
+
+  <script>
+    const FUNCTION_URL =
+      "https://irzogebivdhxxgginldi.supabase.co/functions/v1/memora-share";
+
+    async function loadDownloads() {
+      const token = new URLSearchParams(
+        window.location.search
+      ).get("token");
+
+      const status = document.getElementById("status");
+
+      if (!token || !/^[a-f0-9]{64}$/.test(token)) {
+        status.textContent = "Invalid download link.";
+        return;
+      }
+
+      try {
+        const response = await fetch(
+          FUNCTION_URL + "?token=" + encodeURIComponent(token)
+        );
+
+        if (!response.ok) {
+          throw new Error("Your download link has expired or is unavailable.");
+        }
+
+        const result = await response.json();
+
+        if (
+          typeof result.receiptUrl !== "string" ||
+          typeof result.gifUrl !== "string"
+        ) {
+          throw new Error("Download links are unavailable.");
+        }
+
+        for (const link of [result.receiptUrl, result.gifUrl]) {
+          const url = new URL(link);
+
+          if (
+            url.protocol !== "https:" ||
+            url.hostname !==
+              "irzogebivdhxxgginldi.supabase.co" ||
+            !url.pathname.startsWith(
+              "/storage/v1/object/sign/memora-downloads/"
+            )
+          ) {
+            throw new Error("Invalid download destination.");
+          }
+        }
+
+        document.getElementById("receipt").href =
+          result.receiptUrl;
+
+        document.getElementById("gif").href =
+          result.gifUrl;
+
+        document.getElementById("downloads")
+          .classList.remove("hidden");
+
+        status.textContent =
+          "Your little memories are ready!";
+      } catch (error) {
+        status.textContent =
+          error instanceof Error
+            ? error.message
+            : "Unable to load downloads.";
+      }
+    }
+
+    loadDownloads();
+  </script>
+</body>
+</html>
