@@ -3,11 +3,18 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0"
+  >
   <meta name="referrer" content="no-referrer">
+
   <title>MEMORA | Your Memories</title>
+
   <style>
-    * { box-sizing: border-box; }
+    * {
+      box-sizing: border-box;
+    }
 
     body {
       margin: 0;
@@ -22,7 +29,7 @@
 
     .card {
       width: 100%;
-      max-width: 420px;
+      max-width: 440px;
       padding: 36px 24px;
       border-radius: 24px;
       background: white;
@@ -30,11 +37,44 @@
       box-shadow: 0 12px 40px #502a3810;
     }
 
-    h1 { margin: 0 0 12px; }
+    h1 {
+      margin: 0 0 12px;
+    }
 
     p {
       color: #74656c;
       line-height: 1.6;
+    }
+
+    .preview-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin: 24px 0;
+    }
+
+    .preview-card {
+      min-width: 0;
+      padding: 10px;
+      border: 1px solid #f1dfe6;
+      border-radius: 16px;
+      background: #fff9fb;
+    }
+
+    .preview-card img {
+      display: block;
+      width: 100%;
+      height: 210px;
+      object-fit: contain;
+      border-radius: 10px;
+      background: #f7e9ee;
+    }
+
+    .preview-card span {
+      display: block;
+      margin-top: 10px;
+      font-size: 13px;
+      font-weight: bold;
     }
 
     a.download {
@@ -53,32 +93,89 @@
       color: #30262b;
     }
 
-    .hidden { display: none; }
+    .hidden {
+      display: none;
+    }
 
     small {
       display: block;
       margin-top: 24px;
       color: #8a7a82;
+      line-height: 1.5;
+    }
+
+    @media (max-width: 360px) {
+      .card {
+        padding: 28px 16px;
+      }
+
+      .preview-grid {
+        gap: 8px;
+      }
+
+      .preview-card img {
+        height: 170px;
+      }
     }
   </style>
 </head>
+
 <body>
   <main class="card">
     <h1>MEMORA ♡</h1>
-    <p id="status">Preparing your memories...</p>
+
+    <p id="status">
+      Preparing your memories...
+    </p>
 
     <div id="downloads" class="hidden">
-      <a id="receipt" class="download" href="#">
+
+      <div class="preview-grid">
+
+        <div class="preview-card">
+          <img
+            id="receipt-preview"
+            alt="Preview of your photo receipt"
+          >
+          <span>Photo Receipt</span>
+        </div>
+
+        <div class="preview-card">
+          <img
+            id="gif-preview"
+            alt="Preview of your animated GIF"
+          >
+          <span>Animated GIF</span>
+        </div>
+
+      </div>
+
+      <a
+        id="receipt"
+        class="download"
+        href="#"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
         Download Photo Receipt (PNG)
       </a>
 
-      <a id="gif" class="download secondary" href="#">
+      <a
+        id="gif"
+        class="download secondary"
+        href="#"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
         Download Animated GIF
       </a>
 
       <small>
         Your memories are available for 24 hours.
+        Download links are refreshed when you
+        reopen this page.
       </small>
+
     </div>
   </main>
 
@@ -86,62 +183,102 @@
     const FUNCTION_URL =
       "https://irzogebivdhxxgginldi.supabase.co/functions/v1/memora-share";
 
+    const STORAGE_HOST =
+      "irzogebivdhxxgginldi.supabase.co";
+
+    function validateDownloadUrl(value) {
+      if (typeof value !== "string") {
+        throw new Error(
+          "Download links are unavailable."
+        );
+      }
+
+      const url = new URL(value);
+
+      if (
+        url.protocol !== "https:" ||
+        url.hostname !== STORAGE_HOST ||
+        !url.pathname.startsWith(
+          "/storage/v1/object/sign/memora-downloads/"
+        )
+      ) {
+        throw new Error(
+          "Invalid download destination."
+        );
+      }
+
+      return url.toString();
+    }
+
     async function loadDownloads() {
       const token = new URLSearchParams(
         window.location.search
       ).get("token");
 
-      const status = document.getElementById("status");
+      const status =
+        document.getElementById("status");
 
-      if (!token || !/^[a-f0-9]{64}$/.test(token)) {
-        status.textContent = "Invalid download link.";
+      if (
+        !token ||
+        !/^[a-f0-9]{64}$/.test(token)
+      ) {
+        status.textContent =
+          "Invalid download link.";
         return;
       }
 
       try {
         const response = await fetch(
-          FUNCTION_URL + "?token=" + encodeURIComponent(token)
+          FUNCTION_URL +
+          "?token=" +
+          encodeURIComponent(token),
+          {
+            method: "GET",
+            cache: "no-store"
+          }
         );
 
         if (!response.ok) {
-          throw new Error("Your download link has expired or is unavailable.");
+          throw new Error(
+            "Your download link has expired or is unavailable."
+          );
         }
 
         const result = await response.json();
 
-        if (
-          typeof result.receiptUrl !== "string" ||
-          typeof result.gifUrl !== "string"
-        ) {
-          throw new Error("Download links are unavailable.");
-        }
+        const receiptUrl = validateDownloadUrl(
+          result.receiptUrl
+        );
 
-        for (const link of [result.receiptUrl, result.gifUrl]) {
-          const url = new URL(link);
+        const gifUrl = validateDownloadUrl(
+          result.gifUrl
+        );
 
-          if (
-            url.protocol !== "https:" ||
-            url.hostname !==
-              "irzogebivdhxxgginldi.supabase.co" ||
-            !url.pathname.startsWith(
-              "/storage/v1/object/sign/memora-downloads/"
-            )
-          ) {
-            throw new Error("Invalid download destination.");
-          }
-        }
+        // Set the preview images.
+        document.getElementById(
+          "receipt-preview"
+        ).src = receiptUrl;
 
-        document.getElementById("receipt").href =
-          result.receiptUrl;
+        document.getElementById(
+          "gif-preview"
+        ).src = gifUrl;
 
-        document.getElementById("gif").href =
-          result.gifUrl;
+        // Keep the existing download buttons.
+        document.getElementById(
+          "receipt"
+        ).href = receiptUrl;
 
-        document.getElementById("downloads")
-          .classList.remove("hidden");
+        document.getElementById(
+          "gif"
+        ).href = gifUrl;
+
+        document.getElementById(
+          "downloads"
+        ).classList.remove("hidden");
 
         status.textContent =
           "Your little memories are ready!";
+
       } catch (error) {
         status.textContent =
           error instanceof Error
