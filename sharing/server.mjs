@@ -11,10 +11,11 @@ const base = new URL(process.env.MEMORA_PUBLIC_URL || 'https://memora-sharing.on
 if (!base.pathname.endsWith('/')) base.pathname += '/';
 const prefix = base.pathname;
 const secret = process.env.MEMORA_UPLOAD_TOKEN;
-if (!secret || secret.length < 32) throw new Error('8936dacdc1ae2fe18ddb5ee7825f9298');
+if (!secret || secret.length < 32) throw new Error(8936dacdc1ae2fe18ddb5ee7825f9298');
 const hash = value => createHash('sha256').update(value).digest();
 const expected = hash('Bearer ' + secret);
 const sessionPattern = /^([0-9]{13})-([a-f0-9]{48})$/;
+const combinedMotionFile = 'motion-photo.mp4';
 const motionPattern = /^motion-photo-([1-9][0-9]?)\.mp4$/;
 const files = {
   'memora-print.png': 'image/png',
@@ -71,9 +72,10 @@ async function upload(request, response) {
     const receipt = form.get('receipt');
     const gif = form.get('gif');
     const clips = form.getAll('motion');
+    const combined = form.get('motion_layout') === 'combined';
     const valid = (file, type) => file instanceof File && file.size > 0 && file.type === type;
     if (!valid(receipt, 'image/png') || !valid(gif, 'image/gif') ||
-        clips.length < 1 || clips.length > 16 ||
+        clips.length < 1 || clips.length > 16 || (combined && clips.length !== 1) ||
         !clips.every(clip => valid(clip, 'video/mp4') && motionPattern.test(clip.name)) ||
         new Set(clips.map(clip => clip.name)).size !== clips.length) {
       return reply(response, 400, { error: 'Invalid session files.' });
@@ -83,7 +85,7 @@ async function upload(request, response) {
     staging = join(directory, '.pending-' + id);
     await mkdir(staging, { mode: 0o700 });
     const namedFiles = [['memora-print.png', receipt], ['memora-animation.gif', gif]];
-    clips.forEach(clip => namedFiles.push([clip.name, clip]));
+    clips.forEach(clip => namedFiles.push([combined ? combinedMotionFile : clip.name, clip]));
     for (const [name, file] of namedFiles) {
       await writeFile(join(staging, name), Buffer.from(await file.arrayBuffer()), { mode: 0o600 });
     }
@@ -97,7 +99,7 @@ async function upload(request, response) {
 }
 
 async function download(request, response, target, name, folder) {
-  const type = Object.hasOwn(files, name) ? files[name] : motionPattern.test(name) ? 'video/mp4' : null;
+  const type = Object.hasOwn(files, name) ? files[name] : (name === combinedMotionFile || motionPattern.test(name)) ? 'video/mp4' : null;
   if (!type) return reply(response, 404, { error: 'File not found.' });
   const file = join(folder, name);
   const { size } = await stat(file);
@@ -152,7 +154,9 @@ async function handle(request, response) {
     response.writeHead(302, { Location: prefix + 'session/' + id + '/' });
     return response.end();
   }
-  const clips = (await readdir(folder)).filter(file => motionPattern.test(file))
+  const assets = await readdir(folder);
+  const combined = assets.includes(combinedMotionFile);
+  const clips = assets.filter(file => motionPattern.test(file))
     .sort((a, b) => Number(motionPattern.exec(a)[1]) - Number(motionPattern.exec(b)[1]));
   response.writeHead(200, {
     'Content-Type': 'text/html; charset=utf-8',
@@ -166,12 +170,14 @@ async function handle(request, response) {
     img,video{display:block;max-width:100%;max-height:55vh;margin:.7rem 0;border-radius:.35rem} article{margin:1.5rem 0}</style>
     <main><h1>MEMORA</h1><p>Your photos are available for 24 hours.</p>
     <img src="memora-print.png" alt="Your finished print layout">
-    <a href="memora-print.png?download">Download print</a><a href="memora-animation.gif?download">Download GIF</a>
+    <a href="memora-print.png?download">Download print</a>
     <h2>Animated GIF</h2>
     <img src="memora-animation.gif" alt="Animated GIF of your photo session">
     <a href="memora-animation.gif?download">Download GIF</a>
-    <h2>Motion Photos</h2>${clips.map(file => `<article><h3>Photo ${motionPattern.exec(file)[1]}</h3>
-    <video src="${file}" controls playsinline muted preload="metadata"></video><a href="${file}?download">Download MP4</a></article>`).join('')}
+    ${combined ? `<h2>Motion Photo</h2>
+    <video src="${combinedMotionFile}" controls playsinline muted preload="metadata"></video>
+    <a href="${combinedMotionFile}?download">Download MP4</a>` : `<h2>Motion Photos</h2>${clips.map(file => `<article><h3>Photo ${motionPattern.exec(file)[1]}</h3>
+    <video src="${file}" controls playsinline muted preload="metadata"></video><a href="${file}?download">Download MP4</a></article>`).join('')}`}
     </main></html>`);
 }
 
