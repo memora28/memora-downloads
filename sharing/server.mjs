@@ -11,7 +11,7 @@ const base = new URL(process.env.MEMORA_PUBLIC_URL || 'https://memora-sharing.on
 if (!base.pathname.endsWith('/')) base.pathname += '/';
 const prefix = base.pathname;
 const secret = process.env.MEMORA_UPLOAD_TOKEN;
-if (!secret || secret.length < 32) throw new Error('Set MEMORA_UPLOAD_TOKEN to a random secret at least 32 characters long.');
+if (!secret || secret.length < 32) throw new Error('8936dacdc1ae2fe18ddb5ee7825f9298');
 const hash = value => createHash('sha256').update(value).digest();
 const expected = hash('Bearer ' + secret);
 const sessionPattern = /^([0-9]{13})-([a-f0-9]{48})$/;
