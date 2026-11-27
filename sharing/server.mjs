@@ -7,7 +7,7 @@ import { resolve, join } from 'node:path';
 const MAX_UPLOAD = 64 * 1024 * 1024;
 const DAY = 24 * 60 * 60 * 1000;
 const directory = resolve(process.env.MEMORA_SHARE_DIR || 'memora-share-data');
-const base = new URL(process.env.MEMORA_PUBLIC_URL || 'http://127.0.0.1:8787/');
+const base = new URL(process.env.MEMORA_PUBLIC_URL || 'https://memora-sharing.onrender.com');
 if (!base.pathname.endsWith('/')) base.pathname += '/';
 const prefix = base.pathname;
 const secret = process.env.MEMORA_UPLOAD_TOKEN;
