@@ -167,6 +167,9 @@ async function handle(request, response) {
     <main><h1>MEMORA</h1><p>Your photos are available for 24 hours.</p>
     <img src="memora-print.png" alt="Your finished print layout">
     <a href="memora-print.png?download">Download print</a><a href="memora-animation.gif?download">Download GIF</a>
+    <h2>Animated GIF</h2>
+    <img src="memora-animation.gif" alt="Animated GIF of your photo session">
+    <a href="memora-animation.gif?download">Download GIF</a>
     <h2>Motion Photos</h2>${clips.map(file => `<article><h3>Photo ${motionPattern.exec(file)[1]}</h3>
     <video src="${file}" controls playsinline muted preload="metadata"></video><a href="${file}?download">Download MP4</a></article>`).join('')}
     </main></html>`);
