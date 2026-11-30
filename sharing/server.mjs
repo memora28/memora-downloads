@@ -72,26 +72,47 @@ async function upload(request, response) {
     const receipt = form.get('receipt');
     const gif = form.get('gif');
     const clips = form.getAll('motion');
+    const stage = form.get('stage');
     const combined = form.get('motion_layout') === 'combined';
     const valid = (file, type) => file instanceof File && file.size > 0 && file.type === type;
-    if (!valid(receipt, 'image/png') || !valid(gif, 'image/gif') ||
-        clips.length < 1 || clips.length > 16 || (combined && clips.length !== 1) ||
-        !clips.every(clip => valid(clip, 'video/mp4') && motionPattern.test(clip.name)) ||
-        new Set(clips.map(clip => clip.name)).size !== clips.length) {
+    const validClips = clips.length <= 16 && (!combined || clips.length <= 1) &&
+      clips.every(clip => valid(clip, 'video/mp4') && motionPattern.test(clip.name)) &&
+      new Set(clips.map(clip => clip.name)).size === clips.length;
+    if (stage === 'media') {
+      const id = form.get('session');
+      const match = typeof id === 'string' && sessionPattern.exec(id);
+      if (!match || Date.now() - Number(match[1]) >= DAY || !valid(gif, 'image/gif') || !validClips)
+        return reply(response, 400, { error: 'Invalid session media.' });
+      const folder = join(directory, id);
+      await stat(join(folder, 'memora-print.png'));
+      const media = [['memora-animation.gif', gif], ...clips.map(clip => [combined ? combinedMotionFile : clip.name, clip])];
+      for (const [name, file] of media) {
+        const pending = join(folder, '.' + name + '.pending');
+        await writeFile(pending, Buffer.from(await file.arrayBuffer()), { mode: 0o600 });
+        await rename(pending, join(folder, name));
+      }
+      await rm(join(folder, '.processing'), {force:true});
+      return reply(response, 200, { url: new URL('session/' + id + '/', base).href });
+    }
+    const early = stage === 'print';
+    if (!valid(receipt, 'image/png') || (early ? gif !== null || clips.length > 0
+      : !valid(gif, 'image/gif') || !validClips || clips.length < 1)) {
       return reply(response, 400, { error: 'Invalid session files.' });
     }
 
     const id = Date.now() + '-' + randomBytes(24).toString('hex');
     staging = join(directory, '.pending-' + id);
     await mkdir(staging, { mode: 0o700 });
-    const namedFiles = [['memora-print.png', receipt], ['memora-animation.gif', gif]];
+    const namedFiles = [['memora-print.png', receipt]];
+    if (gif) namedFiles.push(['memora-animation.gif', gif]);
+    if (early) await writeFile(join(staging, '.processing'), '', {mode:0o600});
     clips.forEach(clip => namedFiles.push([combined ? combinedMotionFile : clip.name, clip]));
     for (const [name, file] of namedFiles) {
       await writeFile(join(staging, name), Buffer.from(await file.arrayBuffer()), { mode: 0o600 });
     }
     await rename(staging, join(directory, id));
     staging = undefined;
-    reply(response, 201, { url: new URL('session/' + id + '/', base).href });
+    reply(response, 201, { url: new URL('session/' + id + '/', base).href, ...(early ? { session:id } : {}) });
   } finally {
     writing = false;
     if (staging) await rm(staging, { recursive: true, force: true });
@@ -155,6 +176,9 @@ async function handle(request, response) {
     return response.end();
   }
   const assets = await readdir(folder);
+  const processing = assets.includes('.processing');
+  const timedOut = Date.now() - Number(session[1]) > 10 * 60 * 1000;
+  const waiting = processing && !timedOut;
   const combined = assets.includes(combinedMotionFile);
   const clips = assets.filter(file => motionPattern.test(file))
     .sort((a, b) => Number(motionPattern.exec(a)[1]) - Number(motionPattern.exec(b)[1]));
@@ -163,6 +187,7 @@ async function handle(request, response) {
     'Content-Security-Policy': "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'"
   });
   response.end(request.method === 'HEAD' ? undefined : `<!doctype html><html lang="en"><meta charset="utf-8">
+    ${waiting ? '<meta http-equiv="refresh" content="8">' : ''}
     <meta name="viewport" content="width=device-width,initial-scale=1"><title>MEMORA · Your photos</title>
     <style>
     :root{color-scheme:light;--background:#f7f1e7;--surface:#fffdf9;--ink:#24211d;--muted:#635a50;--line:#e5d8c7}
@@ -187,8 +212,9 @@ async function handle(request, response) {
     <section class="downloads" aria-label="Session downloads">
     <article class="card"><h2>Digital print</h2><div class="preview"><img src="memora-print.png" alt="Your finished print layout"></div>
     <a href="memora-print.png?download">Download PNG</a></article>
-    <article class="card"><h2>Animated GIF</h2><div class="preview"><img src="memora-animation.gif" alt="Animated GIF of your photo session"></div>
-    <a href="memora-animation.gif?download">Download GIF</a></article>
+    ${waiting ? '<article class="card"><h2>Preparing your animations</h2><p>The GIF and Motion Photo will appear here as they finish.</p></article>' : processing ? '<article class="card"><h2>Animations unavailable</h2></article>' : ''}
+    ${assets.includes('memora-animation.gif') ? `<article class="card"><h2>Animated GIF</h2><div class="preview"><img src="memora-animation.gif" alt="Animated GIF of your photo session"></div>
+    <a href="memora-animation.gif?download">Download GIF</a></article>` : ''}
     ${combined ? `<article class="card"><h2>Motion Photo</h2>
     <div class="preview"><video src="${combinedMotionFile}" controls playsinline muted preload="metadata"></video></div>
     <a href="${combinedMotionFile}?download">Download MP4</a></article>` : clips.map(file => `<article class="card"><h2>Motion Photo ${motionPattern.exec(file)[1]}</h2>
