@@ -11,7 +11,7 @@ const base = new URL(process.env.MEMORA_PUBLIC_URL || 'https://memora-sharing.on
 if (!base.pathname.endsWith('/')) base.pathname += '/';
 const prefix = base.pathname;
 const secret = process.env.MEMORA_UPLOAD_TOKEN;
-if (!secret || secret.length < 32) throw new Error(8936dacdc1ae2fe18ddb5ee7825f9298');
+if (!secret || secret.length < 32) throw new Error('8936dacdc1ae2fe18ddb5ee7825f9298');
 const hash = value => createHash('sha256').update(value).digest();
 const expected = hash('Bearer ' + secret);
 const sessionPattern = /^([0-9]{13})-([a-f0-9]{48})$/;
@@ -164,20 +164,37 @@ async function handle(request, response) {
   });
   response.end(request.method === 'HEAD' ? undefined : `<!doctype html><html lang="en"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1"><title>MEMORA · Your photos</title>
-    <style>body{margin:0;background:#f8f5eb;color:#171717;font:16px system-ui}
-    main{max-width:36rem;margin:auto;padding:1.75rem}h1,h2{font-family:Georgia,serif}
-    a{display:inline-block;color:white;background:#171717;padding:.8rem 1rem;margin:.3rem .3rem .3rem 0;border-radius:.4rem}
-    img,video{display:block;max-width:100%;max-height:55vh;margin:.7rem 0;border-radius:.35rem} article{margin:1.5rem 0}</style>
-    <main><h1>MEMORA</h1><p>Your photos are available for 24 hours.</p>
-    <img src="memora-print.png" alt="Your finished print layout">
-    <a href="memora-print.png?download">Download print</a>
-    <h2>Animated GIF</h2>
-    <img src="memora-animation.gif" alt="Animated GIF of your photo session">
-    <a href="memora-animation.gif?download">Download GIF</a>
-    ${combined ? `<h2>Motion Photo</h2>
-    <video src="${combinedMotionFile}" controls playsinline muted preload="metadata"></video>
-    <a href="${combinedMotionFile}?download">Download MP4</a>` : `<h2>Motion Photos</h2>${clips.map(file => `<article><h3>Photo ${motionPattern.exec(file)[1]}</h3>
-    <video src="${file}" controls playsinline muted preload="metadata"></video><a href="${file}?download">Download MP4</a></article>`).join('')}`}
+    <style>
+    :root{color-scheme:light;--background:#f7f1e7;--surface:#fffdf9;--ink:#24211d;--muted:#635a50;--line:#e5d8c7}
+    *{box-sizing:border-box}
+    body{margin:0;color:var(--ink);background:radial-gradient(ellipse at top,#fffdf9,var(--background) 75%);font:16px system-ui,sans-serif}
+    main{width:min(72rem,100%);margin:auto;padding:clamp(1rem,4vw,3rem)}
+    header{margin:1rem 0 2rem;padding:0 .3rem}
+    .brand{font-weight:800;letter-spacing:.13em;font-size:.85rem}
+    h1,h2{font-family:Georgia,serif;font-weight:500}
+    h1{font-size:clamp(2.5rem,7vw,5rem);margin:.3em 0 .16em;letter-spacing:-.055em}
+    header p,.card p{color:var(--muted)}
+    .downloads{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));gap:1rem;align-items:start}
+    .card{display:grid;gap:1rem;padding:1rem;background:var(--surface);border:1px solid var(--line);border-radius:1.25rem;box-shadow:0 14px 38px #4c361511}
+    .card h2,.card p{margin:0}
+    .preview{display:grid;place-items:center;min-height:8rem;background:#f3eadf;border-radius:.9rem;overflow:hidden}
+    img,video{display:block;max-width:100%;max-height:56vh;object-fit:contain}
+    a{display:block;text-align:center;text-decoration:none;font-weight:700;color:#fff;background:var(--ink);padding:.85rem 1rem;border-radius:.75rem}
+    a:hover{background:#55473b}
+    a:focus-visible{outline:3px solid #8d5b34;outline-offset:3px}
+    </style>
+    <main><header><div class="brand">MEMORA</div><h1>Your photos</h1><p>Your downloads are available for 24 hours.</p></header>
+    <section class="downloads" aria-label="Session downloads">
+    <article class="card"><h2>Digital print</h2><div class="preview"><img src="memora-print.png" alt="Your finished print layout"></div>
+    <a href="memora-print.png?download">Download PNG</a></article>
+    <article class="card"><h2>Animated GIF</h2><div class="preview"><img src="memora-animation.gif" alt="Animated GIF of your photo session"></div>
+    <a href="memora-animation.gif?download">Download GIF</a></article>
+    ${combined ? `<article class="card"><h2>Motion Photo</h2>
+    <div class="preview"><video src="${combinedMotionFile}" controls playsinline muted preload="metadata"></video></div>
+    <a href="${combinedMotionFile}?download">Download MP4</a></article>` : clips.map(file => `<article class="card"><h2>Motion Photo ${motionPattern.exec(file)[1]}</h2>
+    <div class="preview"><video src="${file}" controls playsinline muted preload="metadata"></video></div>
+    <a href="${file}?download">Download MP4</a></article>`).join('')}
+    </section>
     </main></html>`);
 }
 
