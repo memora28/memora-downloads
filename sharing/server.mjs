@@ -11,7 +11,7 @@ const base = new URL(process.env.MEMORA_PUBLIC_URL || 'https://memora-sharing.on
 if (!base.pathname.endsWith('/')) base.pathname += '/';
 const prefix = base.pathname;
 const secret = process.env.MEMORA_UPLOAD_TOKEN;
-if (!secret || secret.length < 32) throw new Error('8936dacdc1ae2fe18ddb5ee7825f9298');
+if (!secret || secret.length < 32) throw new Error('MEMORA_UPLOAD_TOKEN must be at least 32 characters');
 const hash = value => createHash('sha256').update(value).digest();
 const expected = hash('Bearer ' + secret);
 const sessionPattern = /^([0-9]{13})-([a-f0-9]{48})$/;
@@ -53,7 +53,7 @@ if (!timingSafeEqual(expected, hash(request.headers.authorization || ''))) {
 return reply(response, 401, { error: 'Upload authorization required.' });
 }
 const mode = request.headers['x-memora-motion'];
-if (mode !== '0' && mode !== '1') {
+if (!['0','1','2'].includes(mode)) {
 return reply(response, 400, { error: 'Invalid download reservation.' });
 }
 const id = Date.now() + '-' + randomBytes(24).toString('hex');
@@ -76,7 +76,7 @@ if (!session || Date.now() - Number(session[1]) >= DAY) {
 return reply(response, 400, {error:'Invalid download session.'});
 }
 const folder = join(directory, id);
-const mode = await readFile(join(folder, '.reservation'), 'utf8');
+let mode = await readFile(join(folder, '.reservation'), 'utf8');
 const kind = form.get('kind');
 if (kind === 'failed') {
 // If a response was lost after the asset landed, keep the completed page.
@@ -87,13 +87,20 @@ await rm(join(folder, '.processing'), {force:true});
 }
 return reply(response, 200, {ok:true});
 }
-if (!Object.hasOwn(reservedAssets, kind) || (kind === 'motion' && mode !== '1')) {
+if (!Object.hasOwn(reservedAssets, kind) || (kind === 'motion' && !['1','2'].includes(mode)) || (mode === '2' && kind !== 'motion')) {
 return reply(response, 400, {error:'Invalid download asset.'});
 }
 const [name, type] = reservedAssets[kind];
 const value = form.get('asset');
 if (!(value instanceof File) || !value.size || value.type !== type) {
 return reply(response, 400, {error:'Invalid asset data.'});
+}
+// Backward compatibility: 3.4.27 sends an explicitly named Flipbook MP4 under mode 1.
+if (mode === '1' && kind === 'motion' && value.name === 'flipbook.mp4') {
+ const existing = await readdir(folder);
+ if (existing.includes('memora-print.png') || existing.includes('memora-animation.gif')) return reply(response, 400, {error:'Conflicting session assets.'});
+ await writeFile(join(folder, '.reservation'), '2', {mode:0o600});
+ mode = '2';
 }
 const pending = join(folder, '.' + name + '.pending');
 try {
@@ -102,7 +109,7 @@ await rename(pending, join(folder, name));
 } finally {
 await rm(pending, {force:true});
 }
-const required = mode === '1' ? ['receipt','gif','motion'] : ['receipt','gif'];
+const required = mode === '2' ? ['motion'] : mode === '1' ? ['receipt','gif','motion'] : ['receipt','gif'];
 const stored = await readdir(folder);
 if (required.every(key=>stored.includes(reservedAssets[key][0]))) {
 await rm(join(folder, '.upload-failed'), {force:true});
@@ -197,7 +204,7 @@ const file = join(folder, name);
 const { size } = await stat(file);
 const headers = {
 'Content-Type': type, 'Accept-Ranges': 'bytes',
-'Content-Disposition': ${target.searchParams.has('download') ? 'attachment' : 'inline'}; filename="${name}"
+'Content-Disposition': `${target.searchParams.has('download') ? 'attachment' : 'inline'}; filename="${name}"`
 };
 let start = 0;
 let end = size - 1;
@@ -212,10 +219,10 @@ if (match[2]) end = Math.min(end, Number(match[2]));
 }
 } else start = size;
 if (start >= size || start > end) {
-response.writeHead(416, { 'Content-Range': bytes */${size} });
+response.writeHead(416, { 'Content-Range': `bytes */${size}` });
 return response.end();
 }
-headers['Content-Range'] = bytes ${start}-${end}/${size};
+headers['Content-Range'] = `bytes ${start}-${end}/${size}`;
 }
 headers['Content-Length'] = end - start + 1;
 response.writeHead(range ? 206 : 200, headers);
@@ -252,48 +259,29 @@ const processing = assets.includes('.processing');
 const timedOut = Date.now() - Number(session[1]) > (assets.includes('.reservation') ? 30 : 10) * 60 * 1000;
 const waiting = processing && !timedOut && !assets.includes('.upload-failed');
 const combined = assets.includes(combinedMotionFile);
+const mode = assets.includes('.reservation') ? await readFile(join(folder,'.reservation'),'utf8') : '';
+const flipbook = mode === '2';
 const clips = assets.filter(file => motionPattern.test(file))
 .sort((a, b) => Number(motionPattern.exec(a)[1]) - Number(motionPattern.exec(b)[1]));
 response.writeHead(200, {
 'Content-Type': 'text/html; charset=utf-8',
-'Content-Security-Policy': "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'"
+'Content-Security-Policy': "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; frame-ancestors 'none'"
 });
-response.end(request.method === 'HEAD' ? undefined : <!doctype html><html lang="en"><meta charset="utf-8">
-    ${waiting ? '<meta http-equiv="refresh" content="4">' : ''}
-    <meta name="viewport" content="width=device-width,initial-scale=1"><title>MEMORA · Your photos</title>
-    <style>
-    :root{color-scheme:light;--background:#f7f1e7;--surface:#fffdf9;--ink:#24211d;--muted:#635a50;--line:#e5d8c7}
-    *{box-sizing:border-box}
-    body{margin:0;color:var(--ink);background:radial-gradient(ellipse at top,#fffdf9,var(--background) 75%);font:16px system-ui,sans-serif}
-    main{width:min(72rem,100%);margin:auto;padding:clamp(1rem,4vw,3rem)}
-    header{margin:1rem 0 2rem;padding:0 .3rem}
-    .brand{font-weight:800;letter-spacing:.13em;font-size:.85rem}
-    h1,h2{font-family:Georgia,serif;font-weight:500}
-    h1{font-size:clamp(2.5rem,7vw,5rem);margin:.3em 0 .16em;letter-spacing:-.055em}
-    header p,.card p{color:var(--muted)}
-    .downloads{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));gap:1rem;align-items:start}
-    .card{display:grid;gap:1rem;padding:1rem;background:var(--surface);border:1px solid var(--line);border-radius:1.25rem;box-shadow:0 14px 38px #4c361511}
-    .card h2,.card p{margin:0}
-    .preview{display:grid;place-items:center;min-height:8rem;background:#f3eadf;border-radius:.9rem;overflow:hidden}
-    img,video{display:block;max-width:100%;max-height:56vh;object-fit:contain}
-    a{display:block;text-align:center;text-decoration:none;font-weight:700;color:#fff;background:var(--ink);padding:.85rem 1rem;border-radius:.75rem}
-    a:hover{background:#55473b}
-    a:focus-visible{outline:3px solid #8d5b34;outline-offset:3px}
-    </style>
-    <main><header><div class="brand">MEMORA</div><h1>Your photos</h1><p>Your downloads are available for 24 hours.</p></header>
-    <section class="downloads" aria-label="Session downloads">
-    ${waiting ? '<article class="card" role="status"><h2>Your photos are still loading</h2><p>Keep this page open. Downloads appear automatically as they’re ready.</p></article>' : processing || assets.includes('.upload-failed') ? '<article class="card"><h2>Some downloads are unavailable</h2><p>You can still save any files shown below.</p></article>' : ''}
-    ${assets.includes('memora-print.png') ? <article class="card"><h2>Digital print</h2><div class="preview"><img src="memora-print.png" alt="Your finished print layout"></div>
-<a href="memora-print.png?download">Download PNG</a></article>: ''}
-    ${assets.includes('memora-animation.gif') ?<article class="card"><h2>Animated GIF</h2><div class="preview"><img src="memora-animation.gif" alt="Animated GIF of your photo session"></div>
-<a href="memora-animation.gif?download">Download GIF</a></article>: ''}
-    ${combined ?<article class="card"><h2>Motion Photo</h2>
-<div class="preview"><video src="${combinedMotionFile}" controls playsinline muted preload="metadata"></video></div>
-<a href="${combinedMotionFile}?download">Download MP4</a></article>: clips.map(file =><article class="card"><h2>Motion Photo ${motionPattern.exec(file)[1]}</h2>
-<div class="preview"><video src="${file}" controls playsinline muted preload="metadata"></video></div>
-<a href="${file}?download">Download MP4</a></article>).join('')}
-    </section>
-    </main></html>);
+const card = (title, file, type, label) => `<article class="card"><h2>${title}</h2><div class="preview">${type === 'video' ? `<video src="${file}" controls playsinline muted ${flipbook ? 'loop autoplay' : ''} preload="metadata"></video>` : `<img src="${file}" alt="${title}">`}</div><a href="${file}?download"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>${label}</a></article>`;
+const title = flipbook ? 'Your Flipbook' : 'Your photos';
+const status = waiting ? `<article class="card status" role="status"><h2>${flipbook ? 'Your video is uploading' : 'Your photos are still loading'}</h2><p>Keep this page open. Downloads appear automatically as they are ready.</p></article>` : processing || assets.includes('.upload-failed') ? '<article class="card status"><h2>Some downloads are unavailable</h2><p>Ask the booth attendant to retry. You can still save any files shown below.</p><a href="./">Refresh downloads</a></article>' : '';
+response.end(request.method === 'HEAD' ? undefined : `<!doctype html><html lang="en"><head><meta charset="utf-8">
+${waiting ? '<meta http-equiv="refresh" content="4">' : ''}
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>MEMORA · ${title}</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap');
+:root{color-scheme:light;--background:#FAF8F2;--surface:#FFFFFF;--ink:#314A78;--muted:#536786;--line:#D7E0EC;--accent:#F1C75B}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--background);font:16px Outfit,system-ui,sans-serif}main{width:min(72rem,100%);margin:auto;padding:clamp(1rem,4vw,3rem)}main.flip{max-width:48rem}header{margin:1rem 0 2rem}.brand{font-weight:800;font-size:2rem;letter-spacing:-.07em}.brand span{color:#E68168}.kicker{font-size:.75rem;letter-spacing:.15em;font-weight:600}h1{font-size:clamp(2.5rem,7vw,4rem);line-height:1.05;margin:.4em 0 .2em;letter-spacing:-.045em}h2{font-size:1.25rem}header p,.card p{color:var(--muted)}.downloads{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));gap:1rem;align-items:start}.flip .downloads{grid-template-columns:1fr}.card{display:grid;gap:1rem;padding:1rem;background:var(--surface);border:1px solid var(--line);border-radius:1.25rem}.card h2,.card p{margin:0}.status{grid-column:1/-1}.preview{display:grid;place-items:center;min-height:8rem;background:var(--line);border-radius:.9rem;overflow:hidden}img,video{display:block;max-width:100%;max-height:62vh;object-fit:contain}a{display:flex;align-items:center;justify-content:center;gap:.5rem;text-decoration:none;font-weight:700;color:var(--ink);background:var(--accent);padding:.85rem 1rem;border-radius:.75rem}a:hover{background:#e9bb49}a:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+</style></head><body><main class="${flipbook?'flip':''}"><header><div class="brand">memora<span>.</span></div><div class="kicker">THE MEMORY CLUB</div><h1>${title}</h1><p>Your downloads are available for 24 hours from session creation.</p></header><section class="downloads" aria-label="Session downloads">${status}
+${!flipbook && assets.includes('memora-print.png') ? card('Digital print','memora-print.png','image','Download PNG') : ''}
+${!flipbook && assets.includes('memora-animation.gif') ? card('Animated GIF','memora-animation.gif','image','Download GIF') : ''}
+${combined ? card(flipbook?'Flipbook video':'Motion Photo',combinedMotionFile,'video','Download MP4') : flipbook ? '' : clips.map(file=>card('Motion Photo '+motionPattern.exec(file)[1],file,'video','Download MP4')).join('')}
+</section></main></body></html>`);
 }
 
 createServer({ requestTimeout: 240000 }, (request, response) => {
